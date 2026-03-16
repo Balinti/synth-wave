@@ -1,0 +1,935 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Synth Wave - Free HTML5 Game</title>
+  <meta name="description" content="Play Synth Wave - Swipe to collect synth notes while your avatar leaves trailing neon waves.">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0a0015">
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Synth Wave - Free HTML5 Game">
+  <meta property="og:description" content="Play Synth Wave - Swipe to collect synth notes while your avatar leaves trailing neon waves.">
+  <meta property="og:url" content="https://balinti.github.io/synth-wave/">
+  <meta property="og:image" content="https://balinti.github.io/synth-wave/preview.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Synth Wave - Free HTML5 Game">
+  <meta name="twitter:description" content="Play Synth Wave - Swipe to collect synth notes while your avatar leaves trailing neon waves.">
+  <meta name="twitter:image" content="https://balinti.github.io/synth-wave/preview.png">
+
+  <link rel="canonical" href="https://balinti.github.io/synth-wave/">
+
+  <!-- AdSense preconnect -->
+  <link rel="preconnect" href="https://pagead2.googlesyndication.com">
+  <link rel="preconnect" href="https://googleads.g.doubleclick.net">
+  <link rel="preconnect" href="https://tpc.googlesyndication.com">
+
+  <!-- AdSense -->
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4099346100621490" crossorigin="anonymous"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%;
+      background: #0a0015;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      font-family: 'Courier New', Courier, monospace;
+      color: #ccc;
+      overflow-x: hidden;
+    }
+    #game-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 420px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    #canvas-container {
+      position: relative;
+      width: 100%;
+      max-width: 420px;
+      max-height: 750px;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      touch-action: none;
+    }
+    #sound-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      background: rgba(0,0,0,0.5);
+      border: 1px solid rgba(255,255,255,0.2);
+      color: #fff;
+      font-size: 18px;
+      width: 36px;
+      height: 36px;
+      border-radius: 6px;
+      cursor: pointer;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+    }
+    #seo-block {
+      width: 100%;
+      max-width: 420px;
+      padding: 18px 16px 30px;
+      color: #555;
+      font-size: 11px;
+      line-height: 1.6;
+    }
+    #seo-block h1 { font-size: 13px; color: #666; margin-bottom: 6px; }
+    #seo-block p { margin-bottom: 8px; }
+    #seo-block details { margin-top: 8px; }
+    #seo-block summary { cursor: pointer; color: #666; }
+    #seo-block dt { font-weight: bold; margin-top: 6px; color: #5a5a6a; }
+    #seo-block dd { margin-left: 12px; }
+  </style>
+</head>
+<body>
+<div id="game-wrap">
+  <div id="canvas-container">
+    <canvas id="c"></canvas>
+    <button id="sound-btn" title="Toggle Sound">🔊</button>
+  </div>
+  <section id="seo-block" aria-label="About Synth Wave">
+    <h1>Synth Wave – Beat Switch HTML5 Game</h1>
+    <p>Synth Wave is a free, browser-based rhythm lane game. Tap to switch between three neon lanes, collect beat notes, dodge red hazards, and build combo multipliers up to ×8. No download required — play instantly on mobile or desktop.</p>
+    <details>
+      <summary>Frequently Asked Questions</summary>
+      <dl>
+        <dt>How do I play Synth Wave?</dt>
+        <dd>Tap or press Space/Enter to cycle your lane (Left → Middle → Right → Left). Catch glowing notes at the judgment line and avoid red hazard notes.</dd>
+        <dt>What is a Drop Beat?</dt>
+        <dd>Every 16 perfect hits triggers a Drop Beat — a bonus-point explosion with a big pulse and screen shake.</dd>
+        <dt>Does the game speed up?</dt>
+        <dd>Yes. The beat tempo increases gradually, hazards appear after 10 seconds, and ghost notes appear after 45 seconds.</dd>
+        <dt>Is Synth Wave free?</dt>
+        <dd>Completely free — no ads mid-game, no downloads, no login required.</dd>
+      </dl>
+    </details>
+  </section>
+</div>
+
+<script>
+(function() {
+'use strict';
+
+// ─── Constants ───────────────────────────────────────────────────────────────
+const LS_SCORE = 'beatSwitchHighScore';
+const LS_SOUND = 'beatSwitchSound';
+const LANES = 3;
+const LANE_NAMES = ['L','M','R'];
+const HIT_WINDOW_BASE = 0.14; // seconds
+const NOTE_SPEED_BASE = 320;  // px/s (logical)
+const BEAT_INTERVAL_BASE = 0.5; // seconds
+const BEAT_INTERVAL_MIN = 0.22;
+const TEMPO_ACCEL = 0.008; // seconds off per beat
+const TRAVEL_TIME = 1.6;   // seconds from spawn to judgment
+const JUDGMENT_Y_FRAC = 0.82;
+const DROP_BEAT_EVERY = 16;
+const TRAIL_LEN = 14;
+const GHOST_START = 45; // seconds
+
+// ─── Canvas Setup ─────────────────────────────────────────────────────────────
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+let CW = 420, CH = 700;
+
+function resizeCanvas() {
+  const cont = document.getElementById('canvas-container');
+  const w = Math.min(cont.clientWidth, 420);
+  const h = Math.min(Math.round(w * (700/420)), 750);
+  canvas.width = Math.round(w * DPR);
+  canvas.height = Math.round(h * DPR);
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  CW = w; CH = h;
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+window.addEventListener('orientationchange', () => setTimeout(resizeCanvas, 200));
+
+// ─── Audio ────────────────────────────────────────────────────────────────────
+let audioCtx = null;
+let soundOn = (localStorage.getItem(LS_SOUND) !== '0');
+const soundBtn = document.getElementById('sound-btn');
+soundBtn.textContent = soundOn ? '🔊' : '🔇';
+
+function ensureAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+function playTone(freq, type, duration, gainVal, when) {
+  if (!soundOn || !audioCtx) return;
+  const g = audioCtx.createGain();
+  const o = audioCtx.createOscillator();
+  o.type = type;
+  o.frequency.value = freq;
+  g.gain.setValueAtTime(gainVal, when);
+  g.gain.exponentialRampToValueAtTime(0.0001, when + duration);
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start(when); o.stop(when + duration + 0.05);
+}
+
+function playKick(when) {
+  if (!soundOn || !audioCtx) return;
+  const g = audioCtx.createGain();
+  const o = audioCtx.createOscillator();
+  o.frequency.setValueAtTime(150, when);
+  o.frequency.exponentialRampToValueAtTime(0.01, when + 0.3);
+  g.gain.setValueAtTime(0.7, when);
+  g.gain.exponentialRampToValueAtTime(0.0001, when + 0.3);
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start(when); o.stop(when + 0.35);
+}
+
+function playHit(combo) {
+  if (!soundOn || !audioCtx) return;
+  const t = audioCtx.currentTime;
+  const freqs = [261.63, 329.63, 392, 523.25, 659.25, 783.99, 1046.5, 1318.5];
+  const idx = Math.min(combo, freqs.length-1);
+  playTone(freqs[idx], 'sine', 0.15, 0.3, t);
+  if (combo >= 4) playTone(freqs[idx]*2, 'sine', 0.12, 0.15, t);
+}
+
+function playMiss() {
+  if (!soundOn || !audioCtx) return;
+  const t = audioCtx.currentTime;
+  playTone(80, 'sawtooth', 0.4, 0.4, t);
+}
+
+function playDrop(when) {
+  if (!soundOn || !audioCtx) return;
+  playKick(when);
+  playTone(130.81, 'sawtooth', 0.5, 0.3, when);
+  playTone(261.63, 'square', 0.3, 0.15, when + 0.1);
+  playTone(523.25, 'sine', 0.2, 0.2, when + 0.2);
+}
+
+function playBeatLayer(beatInterval, streakTier) {
+  if (!soundOn || !audioCtx) return;
+  const t = audioCtx.currentTime;
+  playKick(t);
+  if (streakTier >= 1) playTone(65.41, 'sawtooth', beatInterval*0.8, 0.18, t);
+  if (streakTier >= 2) playTone(261.63, 'triangle', beatInterval*0.6, 0.12, t);
+  if (streakTier >= 4) playTone(523.25, 'sine', beatInterval*0.4, 0.1, t);
+}
+
+soundBtn.addEventListener('click', () => {
+  soundOn = !soundOn;
+  localStorage.setItem(LS_SOUND, soundOn ? '1' : '0');
+  soundBtn.textContent = soundOn ? '🔊' : '🔇';
+});
+
+// ─── Game State ───────────────────────────────────────────────────────────────
+let state = 'start'; // 'start' | 'playing' | 'gameover'
+let score = 0, combo = 0, best = parseInt(localStorage.getItem(LS_SCORE)||'0');
+let playerLane = 1;
+let notes = [];
+let particles = [];
+let trail = [];
+let shake = {x:0, y:0, dur:0};
+let hue = 200;
+let beatInterval = BEAT_INTERVAL_BASE;
+let nextBeatTime = 0;
+let beatIndex = 0;
+let elapsed = 0;
+let perfHits = 0; // hits since last drop
+let dropBeatFlash = 0;
+let failEffect = 0; // 0..1 desaturate/scan
+let multiplier = 1;
+let lastTimestamp = 0;
+let gameStartTime = 0;
+let challengeScore = 0, challengeCombo = 0;
+
+// ─── URL Params ───────────────────────────────────────────────────────────────
+(function parseParams() {
+  try {
+    const p = new URLSearchParams(window.location.search);
+    challengeScore = parseInt(p.get('challengeScore')||'0');
+    challengeCombo = parseInt(p.get('challengeCombo')||'0');
+  } catch(e) {}
+})();
+
+// ─── Lane Layout ─────────────────────────────────────────────────────────────
+function laneX(i) {
+  const pad = CW * 0.08;
+  const usable = CW - pad*2;
+  return pad + usable * (i/(LANES-1));
+}
+function laneWidth() { return (CW - CW*0.16) / (LANES-1) * 0.7; }
+function judgmentY() { return CH * JUDGMENT_Y_FRAC; }
+
+// ─── Particles ────────────────────────────────────────────────────────────────
+function spawnParticles(x, y, col, n, speed) {
+  for (let i=0; i<n; i++) {
+    const a = Math.random()*Math.PI*2;
+    const s = (0.5+Math.random()*0.5)*speed;
+    particles.push({ x, y, vx: Math.cos(a)*s, vy: Math.sin(a)*s,
+      life: 1, col, r: 2+Math.random()*3 });
+  }
+}
+
+function spawnTrailSparks(x, y) {
+  for (let i=0; i<8; i++) {
+    const a = Math.PI + (Math.random()-0.5)*1.2;
+    const s = 40+Math.random()*80;
+    particles.push({ x, y, vx: Math.cos(a)*s, vy: Math.sin(a)*s,
+      life: 1, col:`hsl(${hue+60},100%,70%)`, r:1.5+Math.random()*2 });
+  }
+}
+
+// ─── Screen Shake ─────────────────────────────────────────────────────────────
+function triggerShake(amt, dur) {
+  shake.dur = Math.max(shake.dur, dur);
+  shake.x = (Math.random()-0.5)*amt;
+  shake.y = (Math.random()-0.5)*amt;
+}
+
+// ─── Spawning ─────────────────────────────────────────────────────────────────
+function spawnBeat(beatIdx) {
+  const t = elapsed;
+  const hazardsOn = t > 10;
+  const ghostsOn = t > GHOST_START;
+
+  // determine which lane is required
+  const requiredLane = Math.floor(Math.random()*LANES);
+
+  // spawn required note
+  notes.push({
+    lane: requiredLane,
+    y: 0,
+    type: 'required',
+    beatIdx,
+    speed: (CW / TRAVEL_TIME) * (CH / CW), // normalize
+    alive: true,
+    ghost: false,
+    hue: hue
+  });
+
+  // maybe spawn hazard (not on same lane as required)
+  if (hazardsOn && Math.random() < 0.4) {
+    const otherLanes = [0,1,2].filter(l => l !== requiredLane);
+    let hzLane = otherLanes[Math.floor(Math.random()*otherLanes.length)];
+    notes.push({
+      lane: hzLane,
+      y: 0,
+      type: 'hazard',
+      beatIdx,
+      alive: true,
+      ghost: false,
+      hue: hue
+    });
+  }
+
+  // ghost notes (fake required-looking) after 45s
+  if (ghostsOn && Math.random() < 0.35) {
+    const gl = [0,1,2].filter(l=>l!==requiredLane)[Math.floor(Math.random()*2)];
+    notes.push({
+      lane: gl,
+      y: 0,
+      type: 'ghost',
+      beatIdx,
+      alive: true,
+      ghost: true,
+      hue: hue
+    });
+  }
+}
+
+// ─── Reset ────────────────────────────────────────────────────────────────────
+function resetGame() {
+  score = 0; combo = 0; multiplier = 1;
+  playerLane = 1; notes = []; particles = []; trail = [];
+  shake = {x:0,y:0,dur:0};
+  hue = 200; beatInterval = BEAT_INTERVAL_BASE;
+  nextBeatTime = 0.5; beatIndex = 0; elapsed = 0;
+  perfHits = 0; dropBeatFlash = 0; failEffect = 0;
+  gameStartTime = performance.now() / 1000;
+}
+
+// ─── Input ────────────────────────────────────────────────────────────────────
+function handleInput() {
+  if (state === 'start' || state === 'gameover') {
+    ensureAudio();
+    resetGame();
+    state = 'playing';
+    return;
+  }
+  if (state === 'playing') {
+    playerLane = (playerLane + 1) % LANES;
+    triggerShake(3, 0.1);
+    // update trail
+    trail.push({ x: laneX(playerLane), y: judgmentY(), hue });
+    if (trail.length > TRAIL_LEN) trail.shift();
+  }
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  handleInput();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' || e.code === 'Enter') {
+    e.preventDefault();
+    handleInput();
+  }
+});
+
+// ─── Fail ─────────────────────────────────────────────────────────────────────
+function triggerFail() {
+  state = 'gameover';
+  if (score > best) { best = score; localStorage.setItem(LS_SCORE, best); }
+  triggerShake(18, 0.5);
+  failEffect = 1;
+  playMiss();
+  // spawn trail collapse sparks
+  if (trail.length) {
+    trail.forEach(t => spawnTrailSparks(t.x, t.y));
+  }
+}
+
+// ─── Main Loop ────────────────────────────────────────────────────────────────
+function update(dt) {
+  if (state !== 'playing') return;
+  elapsed += dt;
+  hue = (hue + dt*15) % 360;
+
+  // tempo
+  beatInterval = Math.max(BEAT_INTERVAL_MIN, BEAT_INTERVAL_BASE - elapsed * TEMPO_ACCEL);
+
+  // beat scheduling
+  if (elapsed >= nextBeatTime) {
+    spawnBeat(beatIndex++);
+    playBeatLayer(beatInterval, Math.floor(Math.log2(Math.max(1,combo+1))));
+    nextBeatTime += beatInterval;
+  }
+
+  // note travel speed in px/s based on CH
+  const noteSpeed = CH / TRAVEL_TIME;
+
+  // update notes
+  const jy = judgmentY();
+  for (let i = notes.length-1; i>=0; i--) {
+    const n = notes[i];
+    if (!n.alive) { notes.splice(i,1); continue; }
+    n.y += noteSpeed * dt;
+
+    // judgment check
+    if (n.y >= jy) {
+      n.alive = false;
+      if (n.type === 'required') {
+        if (n.lane === playerLane) {
+          // HIT
+          combo++;
+          const tier = combo >= 8 ? 3 : combo >= 4 ? 2 : combo >= 2 ? 1 : 0;
+          multiplier = [1,2,4,8][tier];
+          score += 10 * multiplier;
+          perfHits++;
+          triggerShake(2, 0.08);
+          playHit(combo);
+          spawnParticles(laneX(n.lane), jy, `hsl(${n.hue},100%,65%)`, 10, 120);
+          // drop beat
+          if (perfHits >= DROP_BEAT_EVERY) {
+            perfHits = 0;
+            score += 100 * multiplier;
+            dropBeatFlash = 1.0;
+            triggerShake(10, 0.4);
+            playDrop(audioCtx ? audioCtx.currentTime : 0);
+            spawnParticles(CW/2, CH/2, `hsl(${hue},100%,70%)`, 40, 200);
+          }
+          trail.push({ x: laneX(playerLane), y: jy, hue });
+          if (trail.length > TRAIL_LEN) trail.shift();
+        } else {
+          // MISS required note
+          notes.splice(i,1);
+          triggerFail();
+          return;
+        }
+      } else if (n.type === 'hazard') {
+        if (n.lane === playerLane) {
+          // HIT hazard = fail
+          notes.splice(i,1);
+          triggerFail();
+          return;
+        }
+        // dodged hazard - no action
+      }
+      // ghost notes just disappear
+    }
+  }
+
+  // update particles
+  for (let i=particles.length-1; i>=0; i--) {
+    const p = particles[i];
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vy += 200 * dt;
+    p.life -= dt * 2.5;
+    if (p.life <= 0) particles.splice(i,1);
+  }
+
+  // shake decay
+  if (shake.dur > 0) {
+    shake.dur -= dt;
+    shake.x = (Math.random()-0.5)*8*(shake.dur);
+    shake.y = (Math.random()-0.5)*8*(shake.dur);
+  } else { shake.x=0; shake.y=0; }
+
+  // fail effect decay
+  if (failEffect > 0) failEffect -= dt * 2;
+
+  // drop flash decay
+  if (dropBeatFlash > 0) dropBeatFlash -= dt * 3;
+}
+
+// ─── Draw ─────────────────────────────────────────────────────────────────────
+function drawTunnel() {
+  // perspective lines converging to vanishing point
+  const vx = CW/2, vy = CH*0.1;
+  const numLines = 8;
+  ctx.save();
+  for (let i=0; i<=numLines; i++) {
+    const t = i/numLines;
+    const bx = t * CW;
+    const alpha = 0.08 + 0.12*Math.abs(t-0.5)*2;
+    ctx.strokeStyle = `hsla(${hue+t*60},80%,60%,${alpha})`;
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(vx, vy);
+    ctx.lineTo(bx, CH);
+    ctx.stroke();
+  }
+  // horizontal grid lines (scrolling)
+  const scroll = (elapsed * CH * 0.3) % (CH*0.12);
+  for (let d=0; d<8; d++) {
+    const frac = (d/7);
+    const depth = frac; // 0=near top, 1=bottom
+    const yg = vy + (CH - vy)*depth + scroll*(1-depth);
+    if (yg > CH) continue;
+    const xL = vx + (0 - vx)*(depth);
+    const xR = vx + (CW - vx)*(depth);
+    ctx.strokeStyle = `hsla(${hue},70%,50%,${0.05+depth*0.12})`;
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(xL, yg);
+    ctx.lineTo(xR, yg);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawLanes() {
+  for (let i=0; i<LANES; i++) {
+    const x = laneX(i);
+    const isActive = i === playerLane && state==='playing';
+    ctx.save();
+    ctx.strokeStyle = isActive ? `hsl(${hue},100%,70%)` : `hsla(${hue},60%,40%,0.4)`;
+    ctx.lineWidth = isActive ? 2 : 1;
+    ctx.setLineDash(isActive ? [] : [8,8]);
+    ctx.beginPath();
+    ctx.moveTo(x, 0); ctx.lineTo(x, CH);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawJudgmentLine() {
+  const jy = judgmentY();
+  ctx.save();
+  ctx.strokeStyle = `hsla(${hue},100%,75%,0.6)`;
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([4,4]);
+  ctx.beginPath();
+  ctx.moveTo(0, jy); ctx.lineTo(CW, jy);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawTrail() {
+  if (trail.length < 2) return;
+  ctx.save();
+  for (let i=1; i<trail.length; i++) {
+    const a = (i/trail.length)*0.7;
+    ctx.strokeStyle = `hsla(${trail[i].hue},100%,70%,${a})`;
+    ctx.lineWidth = 3*(i/trail.length);
+    ctx.beginPath();
+    ctx.moveTo(trail[i-1].x, trail[i-1].y);
+    ctx.lineTo(trail[i].x, trail[i].y);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawPlayer() {
+  const x = laneX(playerLane);
+  const y = judgmentY();
+  const r = 14;
+  ctx.save();
+  // glow
+  const grd = ctx.createRadialGradient(x,y,0,x,y,r*2.5);
+  grd.addColorStop(0, `hsla(${hue},100%,80%,0.5)`);
+  grd.addColorStop(1, `hsla(${hue},100%,60%,0)`);
+  ctx.fillStyle = grd;
+  ctx.beginPath(); ctx.arc(x,y,r*2.5,0,Math.PI*2); ctx.fill();
+  // body
+  ctx.fillStyle = `hsl(${hue},100%,70%)`;
+  ctx.shadowColor = `hsl(${hue},100%,70%)`;
+  ctx.shadowBlur = 12;
+  ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fill();
+  // inner
+  ctx.fillStyle = '#fff';
+  ctx.shadowBlur = 0;
+  ctx.beginPath(); ctx.arc(x,y,r*0.4,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+
+function drawNote(n) {
+  const x = laneX(n.lane);
+  const y = n.y;
+  const r = n.type === 'hazard' ? 11 : 13;
+  ctx.save();
+  if (n.type === 'required') {
+    // neon note
+    ctx.shadowColor = `hsl(${n.hue+40},100%,70%)`;
+    ctx.shadowBlur = 15;
+    ctx.strokeStyle = `hsl(${n.hue+40},100%,80%)`;
+    ctx.fillStyle = `hsla(${n.hue+40},100%,60%,0.8)`;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2);
+    ctx.fill(); ctx.stroke();
+    // diamond inner
+    ctx.fillStyle = '#fff';
+    ctx.shadowBlur = 0;
+    ctx.beginPath();
+    ctx.moveTo(x, y-r*0.4);
+    ctx.lineTo(x+r*0.4, y);
+    ctx.lineTo(x, y+r*0.4);
+    ctx.lineTo(x-r*0.4, y);
+    ctx.closePath(); ctx.fill();
+  } else if (n.type === 'hazard') {
+    ctx.shadowColor = '#ff2244';
+    ctx.shadowBlur = 14;
+    ctx.strokeStyle = '#ff4466';
+    ctx.fillStyle = 'rgba(220,0,40,0.75)';
+    ctx.lineWidth = 2;
+    // X shape
+    ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2);
+    ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2.5;
+    ctx.shadowBlur=0;
+    const s = r*0.5;
+    ctx.beginPath(); ctx.moveTo(x-s,y-s); ctx.lineTo(x+s,y+s); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x+s,y-s); ctx.lineTo(x-s,y+s); ctx.stroke();
+  } else if (n.type === 'ghost') {
+    // looks like required but dashed outline
+    ctx.shadowColor = `hsl(${n.hue+40},100%,70%)`;
+    ctx.shadowBlur = 8;
+    ctx.strokeStyle = `hsla(${n.hue+40},100%,70%,0.5)`;
+    ctx.fillStyle = `hsla(${n.hue+40},80%,50%,0.3)`;
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4,4]);
+    ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2);
+    ctx.fill(); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawParticles() {
+  ctx.save();
+  particles.forEach(p => {
+    ctx.globalAlpha = Math.max(0, p.life);
+    ctx.fillStyle = p.col;
+    ctx.shadowColor = p.col;
+    ctx.shadowBlur = 6;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r*p.life, 0, Math.PI*2); ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+function drawHUD() {
+  ctx.save();
+  const multStr = multiplier > 1 ? ` ×${multiplier}` : '';
+  // score
+  ctx.fillStyle = `hsl(${hue},100%,75%)`;
+  ctx.font = `bold ${Math.round(CW*0.065)}px 'Courier New', monospace`;
+  ctx.textAlign = 'left';
+  ctx.shadowColor = `hsl(${hue},100%,60%)`;
+  ctx.shadowBlur = 8;
+  ctx.fillText(`${score}${multStr}`, 14, 34);
+  // combo
+  if (combo > 0) {
+    ctx.font = `${Math.round(CW*0.042)}px 'Courier New', monospace`;
+    ctx.fillStyle = `hsl(${hue+60},100%,70%)`;
+    ctx.shadowColor = `hsl(${hue+60},100%,60%)`;
+    ctx.fillText(`COMBO ×${combo}`, 14, 56);
+  }
+  // best
+  ctx.font = `${Math.round(CW*0.038)}px 'Courier New', monospace`;
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(200,200,255,0.5)';
+  ctx.shadowBlur = 0;
+  ctx.fillText(`BEST ${best}`, CW-14, 34);
+  // lane indicator
+  ctx.font = `bold ${Math.round(CW*0.05)}px 'Courier New', monospace`;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = `hsl(${hue},100%,80%)`;
+  ctx.shadowColor = `hsl(${hue},100%,70%)`;
+  ctx.shadowBlur = 6;
+  ctx.fillText(LANE_NAMES[playerLane], CW/2, CH-18);
+  ctx.restore();
+}
+
+function drawDropFlash() {
+  if (dropBeatFlash <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = dropBeatFlash * 0.35;
+  const grd = ctx.createRadialGradient(CW/2,CH/2,0,CW/2,CH/2,CW*0.8);
+  grd.addColorStop(0, `hsl(${hue},100%,80%)`);
+  grd.addColorStop(1, 'transparent');
+  ctx.fillStyle = grd;
+  ctx.fillRect(0,0,CW,CH);
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+function drawFailEffect() {
+  if (failEffect <= 0) return;
+  ctx.save();
+  // desaturate overlay
+  ctx.globalAlpha = failEffect * 0.6;
+  ctx.fillStyle = '#1a0005';
+  ctx.fillRect(0,0,CW,CH);
+  // scanlines
+  ctx.globalAlpha = failEffect * 0.3;
+  for (let sy=0; sy<CH; sy+=4) {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, sy, CW, 2);
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+function drawStartOverlay() {
+  ctx.save();
+  // bg
+  ctx.fillStyle = 'rgba(8,0,20,0.88)';
+  ctx.fillRect(0,0,CW,CH);
+
+  // title
+  const titleSize = Math.round(CW*0.11);
+  ctx.font = `bold ${titleSize}px 'Courier New', monospace`;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = `hsl(${hue},100%,70%)`;
+  ctx.shadowColor = `hsl(${hue},100%,60%)`;
+  ctx.shadowBlur = 20;
+  ctx.fillText('SYNTH', CW/2, CH*0.28);
+  ctx.fillStyle = `hsl(${hue+40},100%,75%)`;
+  ctx.shadowColor = `hsl(${hue+40},100%,65%)`;
+  ctx.fillText('WAVE', CW/2, CH*0.28 + titleSize*1.1);
+
+  // subtitle
+  ctx.font = `${Math.round(CW*0.042)}px 'Courier New', monospace`;
+  ctx.fillStyle = 'rgba(200,200,255,0.7)';
+  ctx.shadowBlur = 0;
+  ctx.fillText('BEAT SWITCH', CW/2, CH*0.28 + titleSize*2.4);
+
+  // instruction
+  ctx.font = `${Math.round(CW*0.038)}px 'Courier New', monospace`;
+  ctx.fillStyle = 'rgba(180,180,220,0.6)';
+  ctx.fillText('TAP TO START', CW/2, CH*0.62);
+  ctx.fillText('TAP = SWITCH LANE', CW/2, CH*0.68);
+
+  // challenge banner
+  if (challengeScore > 0) {
+    ctx.fillStyle = `hsl(${hue+80},100%,70%)`;
+    ctx.shadowColor = `hsl(${hue+80},100%,60%)`;
+    ctx.shadowBlur = 8;
+    ctx.font = `bold ${Math.round(CW*0.042)}px 'Courier New', monospace`;
+    ctx.fillText(`⚡ CHALLENGE: BEAT ${challengeScore}`, CW/2, CH*0.78);
+  }
+
+  // best
+  if (best > 0) {
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(180,180,255,0.5)';
+    ctx.font = `${Math.round(CW*0.036)}px 'Courier New', monospace`;
+    ctx.fillText(`BEST: ${best}`, CW/2, CH*0.85);
+  }
+  ctx.restore();
+}
+
+function drawGameoverOverlay() {
+  ctx.save();
+  ctx.fillStyle = 'rgba(8,0,20,0.9)';
+  ctx.fillRect(0,0,CW,CH);
+
+  ctx.textAlign = 'center';
+  ctx.font = `bold ${Math.round(CW*0.09)}px 'Courier New', monospace`;
+  ctx.fillStyle = '#ff4466';
+  ctx.shadowColor = '#ff2244';
+  ctx.shadowBlur = 18;
+  ctx.fillText('MISS', CW/2, CH*0.3);
+
+  ctx.font = `bold ${Math.round(CW*0.075)}px 'Courier New', monospace`;
+  ctx.fillStyle = `hsl(${hue},100%,70%)`;
+  ctx.shadowColor = `hsl(${hue},100%,60%)`;
+  ctx.fillText(`${score}`, CW/2, CH*0.42);
+
+  ctx.font = `${Math.round(CW*0.04)}px 'Courier New', monospace`;
+  ctx.fillStyle = 'rgba(180,180,255,0.6)';
+  ctx.shadowBlur = 0;
+  ctx.fillText(`COMBO ${combo}  ·  BEST ${best}`, CW/2, CH*0.51);
+
+  if (score >= best && score > 0) {
+    ctx.fillStyle = `hsl(${hue+60},100%,75%)`;
+    ctx.shadowColor = `hsl(${hue+60},100%,65%)`;
+    ctx.shadowBlur = 10;
+    ctx.font = `bold ${Math.round(CW*0.045)}px 'Courier New', monospace`;
+    ctx.fillText('NEW BEST!', CW/2, CH*0.59);
+  }
+
+  // challenge banner
+  if (challengeScore > 0) {
+    const beat = score > challengeScore;
+    ctx.shadowBlur = 6;
+    ctx.font = `bold ${Math.round(CW*0.04)}px 'Courier New', monospace`;
+    ctx.fillStyle = beat ? `hsl(120,100%,65%)` : `hsl(${hue+80},100%,65%)`;
+    ctx.fillText(beat ? `✓ CHALLENGE BEATEN!` : `⚡ CHALLENGE: ${challengeScore}`, CW/2, CH*0.66);
+  }
+
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(180,180,220,0.5)';
+  ctx.font = `${Math.round(CW*0.038)}px 'Courier New', monospace`;
+  ctx.fillText('TAP TO RETRY', CW/2, CH*0.76);
+
+  // share button hint
+  ctx.fillStyle = `hsla(${hue},80%,65%,0.6)`;
+  ctx.font = `${Math.round(CW*0.034)}px 'Courier New', monospace`;
+  ctx.fillText('[ SHARE CHALLENGE ]', CW/2, CH*0.82);
+
+  ctx.restore();
+}
+
+// ─── Share ────────────────────────────────────────────────────────────────────
+let shareDebounce = false;
+function doShare() {
+  if (shareDebounce) return;
+  shareDebounce = true;
+  setTimeout(() => shareDebounce = false, 1500);
+  const url = `https://balinti.github.io/synth-wave/?challengeScore=${score}&challengeCombo=${combo}`;
+  const text = `🎵 I scored ${score} in Synth Wave! Can you beat me? (Combo: ${combo}×)`;
+  if (navigator.share) {
+    navigator.share({ title: 'Synth Wave Challenge', text, url }).catch(()=>{});
+  } else {
+    try { navigator.clipboard.writeText(`${text}\n${url}`); } catch(e) {}
+    // visual feedback via brief flash
+    spawnParticles(CW/2, CH*0.82, `hsl(${hue+60},100%,70%)`, 12, 100);
+  }
+}
+
+// Tap on share area in gameover
+canvas.addEventListener('pointerdown', (e) => {
+  if (state !== 'gameover') return;
+  const rect = canvas.getBoundingClientRect();
+  const scaleY = CH / rect.height;
+  const ty = (e.clientY - rect.top) * scaleY;
+  if (ty > CH*0.79 && ty < CH*0.86) {
+    e.stopImmediatePropagation();
+    doShare();
+  }
+}, true);
+
+// ─── Draw Frame ───────────────────────────────────────────────────────────────
+function draw() {
+  ctx.save();
+  ctx.translate(shake.x, shake.y);
+
+  // background
+  ctx.fillStyle = '#08001a';
+  ctx.fillRect(0,0,CW,CH);
+
+  drawTunnel();
+  drawLanes();
+  drawJudgmentLine();
+  drawTrail();
+
+  notes.forEach(n => drawNote(n));
+  drawParticles();
+
+  if (state === 'playing') {
+    drawPlayer();
+    drawHUD();
+    drawDropFlash();
+    drawFailEffect();
+  }
+
+  ctx.restore();
+
+  if (state === 'start') drawStartOverlay();
+  if (state === 'gameover') {
+    drawFailEffect();
+    drawParticles();
+    drawGameoverOverlay();
+  }
+}
+
+// ─── RAF Loop ─────────────────────────────────────────────────────────────────
+function loop(ts) {
+  const dt = Math.min((ts - lastTimestamp) / 1000, 0.05);
+  lastTimestamp = ts;
+
+  // animate hue even on start/gameover for background
+  if (state !== 'playing') {
+    hue = (hue + dt*8) % 360;
+    if (shake.dur > 0) {
+      shake.dur -= dt;
+      shake.x = (Math.random()-0.5)*8*shake.dur;
+      shake.y = (Math.random()-0.5)*8*shake.dur;
+    } else { shake.x=0; shake.y=0; }
+    if (failEffect > 0) failEffect -= dt*2;
+    if (dropBeatFlash > 0) dropBeatFlash -= dt*3;
+    // still update particles
+    for (let i=particles.length-1; i>=0; i--) {
+      const p = particles[i];
+      p.x += p.vx*dt; p.y += p.vy*dt;
+      p.vy += 200*dt; p.life -= dt*2.5;
+      if (p.life <= 0) particles.splice(i,1);
+    }
+  } else {
+    update(dt);
+  }
+
+  draw();
+  requestAnimationFrame(loop);
+}
+
+requestAnimationFrame((ts) => { lastTimestamp = ts; loop(ts); });
+
+})();
+</script>
+
+</body>
+</html>
